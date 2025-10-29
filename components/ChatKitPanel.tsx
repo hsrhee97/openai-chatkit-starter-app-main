@@ -330,11 +330,54 @@ export function ChatKitPanel({
     },
   });
 
+  // 2025/10/29 버튼 눌러 즉시 선호도 전송 기능 추가
+  // 버튼 데이터 (ChatKitPanel 내부에 정의)
+  const preferenceOptions = [
+    { label: "혈당관리", data: { preferredStyles: "혈당관리", source: "button1" } },
+    { label: "다이어트", data: { preferredStyles: "다이어트", source: "button2" } },
+    { label: "단백질보강", data: { preferredStyles: "단백질보강", source: "button3" } },
+    { label: "장건강", data: { preferredStyles: "장건강", source: "button4" } },
+    { label: "기타", data: { preferredStyles: "기타", source: "button5" } },
+    { label: "부드러움", data: { preferredStyles: "부드러움", source: "button6" } },
+    { label: "쫀득함", data: { preferredStyles: "쫀득함", source: "button7" } },
+    { label: "고슬고슬", data: { preferredStyles: "고슬고슬", source: "button8" } },
+    { label: "미정", data: { preferredStyles: "미정", source: "button9" } }
+  ];
+
+  // 버튼 클릭 시 API 호출 및 메시지 전송
+  const sendPreference = async (preferenceData: Record<string, unknown>) => {
+    try {
+      // 1. API 호출 (POST 방식)
+      const response = await fetch('/api/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(preferenceData),
+      });
+      if (!response.ok) { const errorData = await response.json(); throw new Error(errorData.error || 'API Error'); }
+
+      const result = await response.json();
+      console.log('API Success (POST):', result);
+
+      // 2. API 응답 후  호출 chatkit.sendUserMessag 호출하여 ChatKit에 메시지 전송
+      if (result.suggestedPrompt && chatkit.control) {
+        // 단어(suggestedPrompt)를 메시지로 바로 전송
+        await chatkit.sendUserMessage({ text: result.suggestedPrompt });
+        console.log("Sent preference prompt to ChatKit:", result.suggestedPrompt);
+      } else {
+        console.warn("suggestedPrompt unavailable or chatkitRef not set.");
+        alert("프롬프트를 찾을 수 없거나 ChatKit 컴포넌트가 준비되지 않았습니다.");
+      }
+    } catch (error) {
+      console.error('Preference send Error (POST):', error);
+      alert(`선호도 전송 오류: ${error instanceof Error ? "답변이 모두 끝나면 질문해 주십시오" : '알 수 없는 오류'}`);
+    }
+  };
+
   const activeError = errors.session ?? errors.integration;
   const blockingError = errors.script ?? activeError;
 
   if (isDev) {
-    console.debug("[ChatKitPanel] render state", {
+    console.log("[ChatKitPanel] render state", {
       isInitializingSession,
       hasControl: Boolean(chatkit.control),
       scriptStatus,
@@ -353,6 +396,7 @@ export function ChatKitPanel({
             ? "pointer-events-none opacity-0"
             : "block h-full w-full"
         }
+        
       />
       <ErrorOverlay
         error={blockingError}
@@ -364,7 +408,21 @@ export function ChatKitPanel({
         onRetry={blockingError && errors.retryable ? handleResetChat : null}
         retryLabel="Restart chat"
       />
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {preferenceOptions.map((option) => (
+          <button
+            key={option.label}
+            onClick={() => sendPreference(option.data)}
+            className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:bg-sky-400 dark:text-slate-900 dark:hover:bg-sky-300"
+            disabled={!chatkit.control || isInitializingSession}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
     </div>
+    
+    
   );
 }
 
