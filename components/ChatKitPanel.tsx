@@ -49,6 +49,8 @@ export function ChatKitPanel({
   onResponseEnd,
   onThemeRequest,
 }: ChatKitPanelProps) {
+  const [currentSelection, setCurrentSelection] = useState<Record<string, string>>({}); // 1단계 선택 저장
+  const [selectionStep, setSelectionStep] = useState<'diet' | 'texture'>('diet'); // 현재 단계
   const processedFacts = useRef(new Set<string>());
   const [errors, setErrors] = useState<ErrorState>(() => createInitialErrors());
   const [isInitializingSession, setIsInitializingSession] = useState(true);
@@ -332,26 +334,27 @@ export function ChatKitPanel({
 
   // 2025/10/29 버튼 눌러 즉시 선호도 전송 기능 추가
   // 버튼 데이터 (ChatKitPanel 내부에 정의)
-  const preferenceOptions = [
-    { label: "혈당관리", data: { preferredStyles: "혈당관리", source: "button1" } },
-    { label: "다이어트", data: { preferredStyles: "다이어트", source: "button2" } },
-    { label: "단백질보강", data: { preferredStyles: "단백질보강", source: "button3" } },
-    { label: "장건강", data: { preferredStyles: "장건강", source: "button4" } },
-    { label: "기타", data: { preferredStyles: "기타", source: "button5" } },
-    { label: "부드러움", data: { preferredStyles: "부드러움", source: "button6" } },
-    { label: "쫀득함", data: { preferredStyles: "쫀득함", source: "button7" } },
-    { label: "고슬고슬", data: { preferredStyles: "고슬고슬", source: "button8" } },
-    { label: "미정", data: { preferredStyles: "미정", source: "button9" } }
-  ];
+  const dietOptions = [
+    { label: "혈당관리", data: { healthStyle: "혈당관리" } },
+    { label: "다이어트", data: { healthStyle: "다이어트" } },
+    { label: "단백질보강", data: { healthStyle: "단백질보강" } },
+    { label: "장건강", data: { healthStyle: "장건강" } },
+];
+
+const textureOptions = [
+    { label: "부드러움", data: { riceTexture: "부드러움" } },
+    { label: "쫀득함", data: { riceTexture: "쫀득함" } },
+    { label: "고슬고슬", data: { riceTexture: "고슬고슬" } },
+];
 
   // 버튼 클릭 시 API 호출 및 메시지 전송
-  const sendPreference = async (preferenceData: Record<string, unknown>) => {
+  const executeSend = async (finalData: Record<string, string>) => {
     try {
       // 1. API 호출 (POST 방식)
       const response = await fetch('/api/preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(preferenceData),
+        body: JSON.stringify(finalData),
       });
       if (!response.ok) { const errorData = await response.json(); throw new Error(errorData.error || 'API Error'); }
 
@@ -359,9 +362,11 @@ export function ChatKitPanel({
       console.log('API Success (POST):', result);
 
       // 2. API 응답 후  호출 chatkit.sendUserMessag 호출하여 ChatKit에 메시지 전송
-      if (result.suggestedPrompt && chatkit.control) {
+      if (result.healthStyle && result.riceTexture && chatkit.control ) {
         // 단어(suggestedPrompt)를 메시지로 바로 전송
-        await chatkit.sendUserMessage({ text: result.suggestedPrompt });
+        await chatkit.sendUserMessage({ text: result.healthStyle + " " + result.riceTexture });
+        setSelectionStep('diet'); //  초기 단계로 리셋
+        setCurrentSelection({});  //  저장된 선택 초기화
         console.log("Sent preference prompt to ChatKit:", result.suggestedPrompt);
       } else {
         console.warn("suggestedPrompt unavailable or chatkitRef not set.");
@@ -370,6 +375,24 @@ export function ChatKitPanel({
     } catch (error) {
       console.error('Preference send Error (POST):', error);
       alert(`선호도 전송 오류: ${error instanceof Error ? "답변이 모두 끝나면 질문해 주십시오" : '알 수 없는 오류'}`);
+      setSelectionStep('diet'); // 에러 시 리셋
+      setCurrentSelection({});
+    }
+  };
+
+  const handleButtonClick = (data: Record<string, string>) => {
+    if (!chatkit.control || isInitializingSession) return;
+
+    if (selectionStep === 'diet') {
+      // 1단계: 건강/식단 선택 완료
+      setCurrentSelection(data); // 선택 사항 저장
+      setSelectionStep('texture'); // 2단계로 전환
+    } else if (selectionStep === 'texture') {
+      // 2단계: 식감/텍스처 선택 완료
+      const finalData = { ...currentSelection, ...data }; // 1단계 + 2단계 데이터 병합
+
+      // finalData를 사용하여 최종 API 호출 및 메시지 전송
+      executeSend(finalData); //  최종 실행
     }
   };
 
@@ -408,17 +431,46 @@ export function ChatKitPanel({
         onRetry={blockingError && errors.retryable ? handleResetChat : null}
         retryLabel="Restart chat"
       />
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {preferenceOptions.map((option) => (
-          <button
-            key={option.label}
-            onClick={() => sendPreference(option.data)}
-            className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:bg-sky-400 dark:text-slate-900 dark:hover:bg-sky-300"
-            disabled={!chatkit.control || isInitializingSession}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div className="mt-4 mb-4 flex flex-col justify-center gap-2 px-4">
+        
+        {/* 현재 선택 상태 표시 (선택 사항) */}
+        {selectionStep === 'texture' && (
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-2">
+                선택됨: **{currentSelection.healthStyle || '없음'}** (2단계: 식감/텍스처 선택)
+            </p>
+        )}
+
+        {/* 2-1. 1단계 버튼: 건강/식단 (selectionStep === 'diet'일 때만 표시) */}
+        {selectionStep === 'diet' && (
+            <div className="flex flex-wrap justify-center gap-2">
+                {dietOptions.map((option) => (
+                    <button
+                        key={option.label}
+                        onClick={() => handleButtonClick(option.data)} // 핸들러 변경
+                        className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-600 disabled:bg-gray-400"
+                        disabled={!chatkit.control || isInitializingSession}
+                    >
+                        {option.label}
+                    </button>
+                ))}
+            </div>
+        )}
+
+        {/* 2-2. 2단계 버튼: 식감/텍스처 (selectionStep === 'texture'일 때만 표시) */}
+        {selectionStep === 'texture' && (
+            <div className="flex flex-wrap justify-center gap-2">
+                {textureOptions.map((option) => (
+                    <button
+                        key={option.label}
+                        onClick={() => handleButtonClick(option.data)} // 핸들러 변경
+                        className="rounded-lg bg-green-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-green-600 disabled:bg-gray-400"
+                        disabled={!chatkit.control || isInitializingSession}
+                    >
+                        {option.label}
+                    </button>
+                ))}
+            </div>
+        )}
       </div>
     </div>
     
